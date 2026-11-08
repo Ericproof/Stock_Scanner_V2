@@ -1,0 +1,9 @@
+:root { --accent: #6dd5b1; }
+[data-testid="stAppViewContainer"] { background: #10171d; }
+[data-testid="stSidebar"] { background: #141f27; border-right: 1px solid #2a3a45; }
+.block-container { max-width: 1440px; padding-top: 2.6rem; }
+h1 { letter-spacing: -0.04em; font-weight: 650 !important; }
+[data-testid="stMetric"] { padding: 1rem 1.2rem; background: #18252e; border: 1px solid #2a3a45; border-radius: 12px; }
+[data-testid="stMetricValue"] { color: #a4ead1; }
+[data-testid="stForm"] { border: 0; padding: 0; }
+[data-testid="stCaptionContainer"] { color: #97aebc; line-height: 1.7; }

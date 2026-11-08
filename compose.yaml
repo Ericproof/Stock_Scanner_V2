@@ -1,0 +1,12 @@
+services:
+  scanner:
+    build: .
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - scanner_cache:/data
+    restart: unless-stopped
+    cpus: 1.5
+    mem_limit: 2g
+volumes:
+  scanner_cache:
