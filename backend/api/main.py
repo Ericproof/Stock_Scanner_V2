@@ -1,0 +1,58 @@
+"""FastAPI application factory that serves both JSON APIs and the built React SPA.
+
+Mounts the industry ranking and whole-market scan routers, attaches the in-process
+background job manager to `app.state`, serves Vite's static assets under `/assets`,
+and returns `index.html` for client-side routes so deep links and page refreshes work.
+"""
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from ..application.scan_jobs import MarketScanJobs
+from .routers.industries import router as industries_router
+from .routers.market import router as market_router
+
+# Default build output directory produced by `npm --prefix frontend run build`.
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+
+def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    app = FastAPI(title="Trend Scanner API")
+    app.include_router(industries_router)
+    app.include_router(market_router)
+    # Single-process background job coordinator for whole-market trend scans.
+    app.state.market_scan_jobs = MarketScanJobs()
+    app.mount("/assets", StaticFiles(directory=frontend_dist / "assets", check_dir=False), name="assets")
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon():
+        icon = frontend_dist / "favicon.svg"
+        if not icon.is_file():
+            raise HTTPException(404, "Favicon not found")
+        return FileResponse(icon, media_type="image/svg+xml")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/sectors", include_in_schema=False)
+    def redirect_to_industries():
+        """Redirect the root and legacy `/sectors` URLs to the industry leaderboard."""
+        return RedirectResponse("/industries")
+
+    # Serve the React entry point for every SPA route so bookmarks work on refresh.
+    @app.get("/market-scan", include_in_schema=False)
+    @app.get("/industries", include_in_schema=False)
+    @app.get("/industries/{industry:path}", include_in_schema=False)
+    def frontend():
+        index = frontend_dist / "index.html"
+        if not index.is_file():
+            raise HTTPException(503, "前端尚未构建，请在 frontend 目录运行 npm ci 和 npm run build")
+        return FileResponse(index)
+
+    return app
+
+
+# Default ASGI application instance imported by `app.py` and FastAPI CLI.
+app = create_app()

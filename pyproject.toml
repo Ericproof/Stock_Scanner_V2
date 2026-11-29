@@ -5,23 +5,24 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stock-scanner-v2"
 version = "3.0.0"
-description = "美股盘后强势股与上涨后整理观察池"
+description = "美股趋势盘后选股器"
 requires-python = ">=3.12"
 dependencies = [
-  "streamlit>=1.50,<2", "pandas>=2.2,<3", "numpy>=2,<2.4",
+  "fastapi>=0.135,<1", "uvicorn>=0.34,<1", "pydantic>=2,<3",
+  "pandas>=2.2,<3", "numpy>=2,<2.4",
   "pandas-market-calendars>=5,<6", "yfinance>=0.2.66,<2",
   "tradingview-screener==3.2.2",
-  "watchdog>=6,<8",
+  "requests>=2.32,<3",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
+dev = ["httpx>=0.28,<1", "pytest>=8,<10", "ruff>=0.12,<1"]
 
 [tool.setuptools.packages.find]
-include = ["stock_scanner*"]
+include = ["backend*"]
 
-[tool.setuptools.package-data]
-"stock_scanner.ui" = ["*.css"]
+[tool.fastapi]
+entrypoint = "backend.api.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

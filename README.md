@@ -1,80 +1,189 @@
-# 中期多头与短期紧绷动态区扫描器
+# US Stock Scanner
 
-2026年11月3日更新。应用分为“全市场扫描”和“板块扫描”两个独立页面，板块扫描有独立地址`/sectors`。各页均可选择“中期多头”和“短期紧绷动态区”，ADR20最低百分比可调，默认3.5%。两种均线情形采用递进关系：短期先通过全部中期门槛，再寻找短期位置。已移除历史收盘在EMA50上方占比的硬门槛及其设置。
+[中文说明](#中文说明) · [Architecture Diagram / 架构图](#architecture-diagram)
 
-## 启动
+A React, TypeScript, Vite, and React Router frontend served by a Python FastAPI backend. The interface uses Tailwind CSS and Headless UI for its controls, including a dark mode switch in the top-right navigation bar that saves your browser preference.
 
-```bash
-.venv/bin/streamlit run app.py
-```
+- **Industry leaderboard (`/industries`)**: Shows the top 20 industries for the selected period. Open an industry to see its top 50 qualifying stocks, and click a ticker to open its TradingView chart.
+- **Full-market trend scanner (`/market-scan`)**: Runs a background scan to surface confirmed uptrend and early near-start candidates, displays one combined market signal (the weaker of SPY and QQQ), and supports CSV export. Switch between 1 day, 1 week, 1 month, 3 months, 6 months, and 1 year; the table displays just the selected period’s return and rank, with 1 month selected by default.
 
-访问 <http://127.0.0.1:8501>，或双击`启动选股器.command`。新环境需要Python 3.12或以上：
+## Run locally
+
+**Requirements** — Python 3.12 or newer, Node.js 20 or newer, and npm. Run the following commands from the repository root.
+
+### 1. Install dependencies
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.lock
-.venv/bin/python -m pip install -e '.[dev]'
+npm --prefix frontend ci
 ```
 
-## 两种情形
-
-| 条件 | 中期多头 | 短期紧绷动态区 |
-|---|---|---|
-| EMA50 > EMA150 | 必须 | 继承 |
-| EMA50、EMA150回归斜率向上 | 必须 | 继承 |
-| EMA50/150相对间距扩大 | 必须 | 继承 |
-| 当前收盘 > EMA50 | 必须 | 继承 |
-| EMA10、EMA20均 > EMA50 | 不额外要求 | 必须 |
-| 价格贴合EMA10/20 | 不要求 | 距两线各±2%内，可调；或满足下一项 |
-| 近期重新站上EMA10/20 | 不要求 | 默认近3日上穿并保持在两线上方，可调 |
-
-观察周期20日、距离2%及重新站上窗口3日是当前可调初始口径，尚未完成人工图表样本校准或收益回测。
-
-斜率用窗口内全部均线值线性回归后归一化为每日百分比；发散用`100 × (EMA50/EMA150−1)`较窗口首日扩大衡量。历史收盘在EMA50上方的占比仅在详情作为参考，不影响任何一页入选。默认需要169日历史以核验EMA150及20日方向。
-
-“重新站上”要求从未同时高于两线转为同时严格高于两线，且之后每个收盘均保持在线上；旧交叉和上穿后再跌回不会继续通过。该分支不额外限制贴合距离，实际距离在详情显示。
-
-## 共同基础条件
-
-- NASDAQ、NYSE、AMEX的美元普通股及存托凭证，排除基金、优先股、权证、单位和OTC。
-- 1／3／6个月原生涨幅可选，默认3个月；“启用涨幅排名筛选”开关默认开启，全市场涨幅前1%至前10%可选，默认10%。开启时先取`ceil(N × X / 100)`只，再执行其他过滤，落选不递补；关闭时全部有效股票进入后续筛选，结果仍按涨幅降序。修改开关后点击“开始扫描”生效。
-- 市值默认≥100亿美元，可调整或关闭。
-- ADR20最低值可在0%至100%间设置，默认≥3.5%，等于门槛可通过；20日平均每日成交额估算严格>5000万美元。
-- 结果按涨幅降序，默认不限只数；可在全部筛选后设置最终数量上限。
-
-原统一的“收盘价>EMA20”已移除，由各情形明确判断价格位置。两页采用相同参数且未截取最终只数时，第二页结果为第一页子集。
-
-## 独立板块扫描
-
-左侧导航点击“板块扫描”，或直接访问 <http://127.0.0.1:8501/sectors>。该页单独提供11个一级板块：信息技术、通信服务、可选消费、必需消费、医疗保健、金融、工业、原材料、能源、公用事业、房地产；然后选择“中期多头”或“短期紧绷动态区”。ADR20最低值、市值、1／3／6个月涨幅周期及均线参数均可设置。结果参数栏显示本次实际ADR20阈值，修改控件后点击“开始扫描”才重新筛选。
-
-板块扫描也提供“启用涨幅排名筛选”开关，默认开启。在所选板块中先对有效涨幅排序，开启时取`ceil(板块内有效排名基数 × 10%)`只，然后执行现有市值、ADR20、成交额、均线条件，落选不递补；关闭时整个所选板块的有效股票进入后续筛选。板块排名不要求进入全市场前10%，详情名次与排名基数均以所选板块为准。开关随各板块、各情形及全市场参数独立保存，最近尝试与最近完整结果相互隔离，原始行情缓存共享。
-
-TradingView股票分类采用[FactSet模型](https://www.tradingview.com/support/solutions/43000724300-sector-industry/)，不能直接当作11大板块。新入口使用Yahoo Finance原生11板块分类，英文名称如Technology、Financial Services、Consumer Cyclical；不声称是授权GICS成分。通过[yfinance原生板块查询](https://ranaroussi.github.io/yfinance/reference/api/yfinance.EquityQuery.html)完整分页取成员，与原NASDAQ／NYSE／AMEX基础股票池取交集，涨幅仍取原同日TradingView快照。分类为查询时成员，不是历史成分回溯；分类获取时间可在“数据检查”查看。分类按目标日和板块缓存，“重新获取行情”会同时刷新成员；分类不完整会停止本次扫描，不用粗略行业映射代替。
-
-## 数据与结果
-
-TradingView提供原生月度涨幅、市值、行业及快照日期；Yahoo提供完整日线。`ADR20 = 100 × mean20(High−Low) / 最新Close`；成交额为`mean20(Close×Volume)`。
-
-两页共享固定最多320个连续交易日，`auto_adjust=False`，EMA以首个收盘价递推初始化、`adjust=False`。采用NYSE真实日历与收盘后30分钟缓冲，盘中只读对应完整日已保存的快照。跨来源同日收盘偏差超过2%、价格缺失或过期等问题均明确报告。
-
-主表和CSV保持五列：股票代码、均线结构、所选周期涨幅、行业板块、图表。板块扫描的行业板块列显示所选一级板块及原行业，CSV文件名含板块名。个股详情展示均线、斜率、间距变化、占比、贴合距离和重新站上日期。各页独立保存参数、最近尝试与最近完整结果；部分覆盖不会覆盖完整结果。
-
-缓存默认位于`.cache/stock_scanner/`，可用`STOCK_SCANNER_CACHE_DIR`指定目录。行情成功缓存共享复用；新结果采用独立版本及中期/短期命名空间，旧结果不会冒充新规则结果。
-
-## 代码与检查
-
-关键规则、公式、缓存版本及状态判断均附有中文注释，核心规则见`stock_scanner/domain/trend_setups.py`。旧整理领域模块仅保留历史兼容与测试，当前界面不执行。
+### 2. Build and start the app
 
 ```bash
-.venv/bin/python -m pytest -q
-.venv/bin/ruff check .
+npm --prefix frontend run build
+.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8501
 ```
 
-自动化测试覆盖硬门槛、历史占比不足仍可入选、两线向上但收窄、近期重新站上、短线不能绕过中期、旧结果版本、板块内独立排名与不递补、分类分页完整性、全市场／各板块／各情形结果隔离、独立页面导航、可调ADR20阈值和旧配置默认值兼容及CSV契约。
+Open [the industry leaderboard](http://127.0.0.1:8501/industries), [the full-market scanner](http://127.0.0.1:8501/market-scan), or [the API documentation](http://127.0.0.1:8501/docs). On macOS, you can also double-click `启动选股器.command` after installing the dependencies. If port 8501 is already in use, choose another port with `--port` and use it in the browser URL.
 
-此前2026年11月1日含占比门槛的旧规则验证记录见计划书历史章节。当前规则使用独立版本，旧结果不会直接展示为新规则扫描结果；原始行情缓存继续共享复用。
+### Frontend development with hot reload
 
-Docker可用`docker compose up -d --build`，默认仅监听本机8501端口。当前变更未构建或部署容器镜像。
+Keep FastAPI running on port 8501. In a second terminal, run `npm --prefix frontend run dev` and open the local URL printed by Vite. Vite forwards `/api` requests to FastAPI.
 
-完整计算口径见[计划书](docs/two-mode-screener-plan.md)，模块职责见[架构说明](docs/architecture.md)，旧计划在[归档](docs/archive/before-ema-setups-plan.md)。
+### Run with Docker Compose
+
+Build and start the single-container app (FastAPI + built frontend) on `127.0.0.1:8501` with a persistent SQLite cache (`scanner_cache` volume):
+
+```bash
+docker compose up -d --build
+```
+
+To use another host port, set `PORT` (for example, `PORT=8502 docker compose up -d --build`). Stop the container with `docker compose down`.
+
+### Run the checks
+
+```bash
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check backend tests app.py
+npm --prefix frontend run build
+```
+
+## Data rules and architecture
+
+- Both the **industry leaderboard** and **industry stock detail** pages let you switch between **1 day, 1 week, 1 month, 3 months, and 6 months** and display only the selected period’s return, rank, and comparison against SPY (outperform / underperform / flat); the stock detail page also shows each stock’s market-wide 1–99 Relative Strength (RS) score for the selected period. The URL stores the selected period (`?period=`) so it stays selected when you open a detail page or share the link.
+- For the industry leaderboard, the backend groups stocks by TradingView’s `industry` field and excludes stocks below **USD 5 billion** in market capitalization or with missing market cap before calculating ranks and equal-weight industry returns (using constituents with data for that period). Ties share the best rank.
+- The app operates on the latest complete US (NYSE) trading session snapshot. On a fresh install, if you open the app during trading hours and no prior snapshot exists, reload the page at least **30 minutes after the US market closes**. In the industry leaderboard, 1-day returns come from TradingView’s daily `change` field, while longer periods use TradingView Screener Performance (`Perf.W`–`Perf.6M`).
+- For the full-market trend scanner, a single-flight background worker downloads and verifies up to 1,008 daily OHLCV sessions from Yahoo Finance (cross-checked against TradingView closes, repairing 1–3 day gaps only from complete 30-minute regular-session bars), evaluates EMA50/EMA200 trend rules, 52-week range, SPY relative strength, 6-period returns and ranks (`1d`–`1y`), and the SPY/QQQ traffic-light signal.
+- FastAPI serves the built frontend (`frontend/dist`) together with the industry and market-scan APIs on the same port. The data layer stores daily snapshots, verified daily bars, and persisted scan results in SQLite under `.cache/stock_scanner` by default. Set `STOCK_SCANNER_CACHE_DIR` to use another directory. See the [architecture diagram](#architecture-diagram) and [project architecture notes](docs/architecture.md).
+
+## 中文说明
+
+前端使用 React、TypeScript、Vite 和 React Router，后端使用 Python FastAPI。界面使用 Tailwind CSS 和 Headless UI 构建控件，导航右上角的夜间模式开关会保存浏览器偏好。
+
+- **行业涨幅榜（`/industries`）**：按所选周期显示涨幅前 20 个行业。点行业可查看前 50 只达标个股，点股票代码可打开 TradingView 图表。
+- **全市场趋势页（`/market-scan`）**：通过后台扫描显示「上升趋势」「接近启动」两类候选股和单个大盘综合灯（取 SPY 和 QQQ 中较弱的一档），支持导出 CSV。可切换 1 天、1 周、1 个月、3 个月、6 个月或 1 年，表格只显示所选周期的涨幅和排名，默认选中 1 个月。
+
+### 本地运行
+
+**环境要求** — 需要 Python 3.12 或以上版本、Node.js 20 或以上版本，以及 npm。在项目根目录执行以下命令。
+
+### 1. 安装依赖
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.lock
+npm --prefix frontend ci
+```
+
+### 2. 构建并启动
+
+```bash
+npm --prefix frontend run build
+.venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8501
+```
+
+打开[行业涨幅榜](http://127.0.0.1:8501/industries)、[全市场趋势](http://127.0.0.1:8501/market-scan)或 [API 文档](http://127.0.0.1:8501/docs)。macOS 下安装完依赖后，也可以双击 `启动选股器.command`。如果 8501 端口已被占用，可用 `--port` 换一个端口，并用对应的浏览器地址打开。
+
+### 前端开发和热更新
+
+让 FastAPI 在 8501 端口运行，另开终端执行 `npm --prefix frontend run dev`，打开 Vite 打印的本地地址。Vite 会把 `/api` 请求转发给 FastAPI。
+
+### 使用 Docker Compose 运行
+
+构建并在 `127.0.0.1:8501` 启动单容器应用（FastAPI + 构建好的前端），SQLite 缓存会持久化到 `scanner_cache` 命名卷：
+
+```bash
+docker compose up -d --build
+```
+
+如需更换宿主机端口，可设置 `PORT`（例如 `PORT=8502 docker compose up -d --build`）。停止容器请运行 `docker compose down`。
+
+### 运行检查
+
+```bash
+.venv/bin/python -m pip install -e '.[dev]'
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check backend tests app.py
+npm --prefix frontend run build
+```
+
+### 数据口径和架构
+
+- **行业涨幅榜**和**行业个股详情页**支持在 **1 天、1 周、1 个月、3 个月、6 个月**间切换，表格仅显示当前所选周期的涨幅、排名以及相对大盘（SPY）的对比结果（强于大盘 / 弱于大盘 / 持平），个股详情页同时显示当前周期的全市场 1–99 RS 相对强度评分。所选周期保存在 URL（`?period=`）中，打开详情和分享链接时会带上该周期。
+- 行业榜按 TradingView 的 `industry` 字段分组。在计算排名和行业等权涨幅前，会排除市值低于 **50 亿美元**或缺少市值的股票；行业涨幅按有同期数据的成分股等权计算，同涨幅并列。
+- 应用使用最近一个完整美股（NYSE）交易日的快照。首次在盘中打开时，如果尚无上一交易日的缓存，请在美股收盘至少 **30 分钟后**重新加载。行业榜的 1 天涨幅采用 TradingView 的 `change` 字段，其余周期采用 TradingView Screener Performance（`Perf.W`–`Perf.6M`）。
+- 全市场趋势扫描由单任务后台线程执行，从 Yahoo Finance 拉取并核验最多 1,008 个交易日的完整日线（与 TradingView 收盘价交叉核验，仅用完整 30 分钟常规时段 K 线修补 1–3 天缺口），计算 EMA50/EMA200 趋势规则、52 周高低点位置、相对 SPY 强弱、6 周期涨幅排名（`1d`–`1y`）以及 SPY/QQQ 大盘综合灯信号。
+- FastAPI 在同一端口提供构建好的前端（`frontend/dist`）以及行业榜和全市场扫描接口。数据层默认将日快照、核验日线和扫描结果写入 `.cache/stock_scanner` 下的 SQLite 缓存，可通过 `STOCK_SCANNER_CACHE_DIR` 更改。更多说明见下方[架构图](#architecture-diagram)及[项目架构](docs/architecture.md)。
+
+## Architecture Diagram
+
+```mermaid
+flowchart TB
+    Browser["Browser / 浏览器"]
+
+    subgraph Frontend["Frontend / React + TypeScript + Vite"]
+        Router["React Router & ThemeSwitch / 路由与主题切换"]
+        IndUI["Industry Pages / 行业榜与个股详情<br/>/industries & /industries/:industry"]
+        ScanUI["Market Scan Page / 全市场趋势页<br/>/market-scan (Tabs, 6-period sort, CSV)"]
+    end
+
+    subgraph API["API Layer / FastAPI + Uvicorn (backend/api)"]
+        Static["SPA Entry & Static Assets / 前端静态资源<br/>index.html & /assets"]
+        IndAPI["Industries Router<br/>GET /api/industries & /api/industries/{industry}"]
+        ScanAPI["Market Scan Router<br/>POST /api/market-scan · GET /status & /result"]
+    end
+
+    subgraph App["Application Layer / 应用编排 (backend/application)"]
+        IndSvc["industry_rankings.py<br/>Load latest session rankings / 读取行业榜"]
+        JobMgr["scan_jobs.py (MarketScanJobs)<br/>Single-flight background thread / 单任务后台线程"]
+        Scanner["scanner.py<br/>Orchestrate scan & persistence / 编排扫描与落盘"]
+    end
+
+    subgraph Domain["Domain Layer / 纯规则计算 (backend/domain)"]
+        Cal["calendar.py<br/>NYSE calendar & 30m post-close buffer / 交易日历"]
+        IndRule["industry.py<br/>USD 5B floor, equal-weight returns & ranks / 行业规则"]
+        TrendRule["uptrend.py & metrics.py<br/>1008-bar checks, EMA50/200, RS & 6-period ranks"]
+        LightRule["market_lights.py<br/>SPY & QQQ traffic-light signal / 大盘综合灯"]
+    end
+
+    subgraph Data["Data Layer & External Sources / 数据层与外部数据源 (backend/data)"]
+        TVProv["TradingViewProvider / 全市场快照源"]
+        YFProv["YahooHistoryProvider & YahooSectorProvider<br/>Daily OHLCV, 30m gap repair & sectors"]
+        Cache[("SQLite Cache (WAL + file locks)<br/>.cache/stock_scanner/cache.sqlite3")]
+        TVExt(("TradingView Screener"))
+        YFExt(("Yahoo Finance"))
+    end
+
+    Browser -->|"Open / refresh / 打开或刷新"| Static
+    Static --> Router
+    Router --> IndUI
+    Router --> ScanUI
+
+    IndUI -->|"GET JSON (?period=)"| IndAPI
+    ScanUI <-->|"Start, poll progress, read result"| ScanAPI
+
+    IndAPI --> IndSvc
+    ScanAPI --> JobMgr
+    ScanAPI -->|"Read saved result"| Cache
+    JobMgr --> Scanner
+
+    IndSvc --> Cal
+    IndSvc --> TVProv
+    IndSvc --> IndRule
+    IndRule -->|"Top 20 industries / Top 50 stocks"| IndAPI
+
+    Scanner --> Cal
+    Scanner --> TVProv
+    Scanner --> YFProv
+    Scanner --> TrendRule
+    Scanner --> LightRule
+    Scanner -->|"Atomic save / 事务保存"| Cache
+
+    TVProv <--> Cache
+    YFProv <--> Cache
+    TVProv -->|"When can_refresh / 可更新时"| TVExt
+    YFProv -->|"Batch OHLCV & 30m repair"| YFExt
+```

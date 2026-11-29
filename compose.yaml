@@ -1,12 +1,37 @@
 services:
   scanner:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
-      - "127.0.0.1:8501:8501"
+      - "127.0.0.1:${PORT:-8501}:8501"
+    environment:
+      STOCK_SCANNER_CACHE_DIR: /data
+      PYTHONUNBUFFERED: "1"
     volumes:
       - scanner_cache:/data
+    init: true
+    stop_grace_period: 15s
     restart: unless-stopped
-    cpus: 1.5
-    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/industries', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 2g
+
 volumes:
   scanner_cache:

@@ -7,3 +7,5 @@ __pycache__
 .git
 .env*
 tests
+frontend/node_modules
+frontend/dist
