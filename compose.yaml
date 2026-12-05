@@ -7,6 +7,8 @@ services:
       - "127.0.0.1:${PORT:-8501}:8501"
     environment:
       STOCK_SCANNER_CACHE_DIR: /data
+      STOCK_SCANNER_CACHE_CLEANUP_DAYS: "5"
+      STOCK_SCANNER_CACHE_RETENTION_DAYS: "5"
       PYTHONUNBUFFERED: "1"
     volumes:
       - scanner_cache:/data

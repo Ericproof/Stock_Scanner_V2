@@ -9,6 +9,7 @@ Coordinates the end-to-end pipeline:
 5. Persist the resulting `ScanResult` atomically into SQLite cache.
 """
 
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from ..domain.market_lights import MARKET_TICKERS, market_lights
 from ..domain.metrics import VOLUME_LOOKBACK_SESSIONS, analyze_volume_health, normalize_bars
 from ..domain.models import HISTORY_SESSIONS, INDUSTRY_MIN_CAP_USD, DataProblem, ScanResult, UptrendConfig
 from ..domain.uptrend import evaluate_uptrends, market_caps, select_uptrend_candidates
+
+logger = logging.getLogger(__name__)
 
 
 def scan(
@@ -89,7 +92,11 @@ def scan(
         )
         cache.save_result(result)
         report(1, f"完成，保留{len(result.stocks)}只")
-        return result
+    try:
+        cache.cleanup_if_due(keep_as_of=window.as_of)
+    except Exception:
+        logger.exception("Post-scan SQLite cache cleanup failed")
+    return result
 
 
 def last_result(*, cache_dir=DEFAULT_CACHE, complete_only=False, sector=None, industry=None):

@@ -1,15 +1,20 @@
 """Unit tests for data providers, SQLite caching, gap repair, and result persistence."""
 
+from datetime import date, datetime, timezone
+from time import monotonic, sleep
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
+from fastapi.testclient import TestClient
 
+from backend.api.main import create_app
 from backend.application.scanner import last_result
-from backend.data.cache import Cache
+from backend.data.cache import CLEANUP_META_KEY, Cache, cache_retention_days, cleanup_interval_days
 from backend.data.providers import (
     BARS_VERSION,
+    BENCHMARK_VERSION,
     SNAPSHOT_VERSION,
     TradingViewProvider,
     YahooHistoryProvider,
@@ -256,3 +261,134 @@ def test_saved_candidates_load_with_current_result_fields(tmp_path, as_of):
         {"step": "符合所选趋势类型", "remaining": 1},
     ]
     assert loaded.metadata == {"group_counts": {"early": 1}}
+
+
+def test_cache_cleanup_keeps_recent_five_days_results_and_compacts(tmp_path):
+    cache = Cache(tmp_path)
+    now = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc).timestamp()
+    day_seconds = 86_400.0
+    keep_day = date(2026, 11, 27)
+    recent_day = date(2026, 11, 25)
+    old_day = date(2026, 11, 23)
+    big_payload = "x" * 200_000
+
+    cache.put_many(
+        {
+            f"{SNAPSHOT_VERSION}:{keep_day}": {"ok": True},
+            f"{BENCHMARK_VERSION}:{keep_day}:AMEX:SPY": {"1d": 1.0},
+            f"{BARS_VERSION}:{keep_day}:NASDAQ:AAPL": {"bars": 1},
+            f"sector-members-v1:{keep_day}:technology": {"symbols": ["AAPL"]},
+            f"{BARS_VERSION}:{recent_day}:NASDAQ:MSFT": {"bars": 2},
+            f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:OLD_FAIL": "expired cooldown",
+            f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:FRESH_FAIL": "active cooldown",
+            f"{SNAPSHOT_VERSION}:{old_day}": big_payload,
+            f"{BARS_VERSION}:{old_day}:NASDAQ:AAPL": big_payload,
+            f"bars-320-v1:{old_day}:NYSE:OLD": big_payload,
+            f"sector-members-v1:{old_day}:technology": big_payload,
+            "result:uptrend:market:attempt": {"version": "uptrend-2026-11-26-v1"},
+            "result:uptrend:market:complete": {"version": "uptrend-2026-11-26-v1"},
+        }
+    )
+    # Set realistic `written` timestamps so both timestamp-based and date-based retention are verified.
+    with cache.connect() as conn:
+        conn.execute("UPDATE entries SET written = ?", (now - 1 * day_seconds,))
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key LIKE ?",
+            (now - 4 * day_seconds, f"%:{recent_day}:%"),
+        )
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key LIKE ? OR key LIKE ?",
+            (now - 6 * day_seconds, f"%:{old_day}", f"%:{old_day}:%"),
+        )
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key = ?",
+            (now - 600, f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:OLD_FAIL"),
+        )
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key = ?",
+            (now - 60, f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:FRESH_FAIL"),
+        )
+        conn.execute("UPDATE entries SET written = ? WHERE key LIKE 'result:%'", (now - 30 * day_seconds,))
+
+    size_before = cache.database.stat().st_size
+
+    outcome = cache.cleanup(retention_days=5, keep_as_of=keep_day, now=now)
+    size_after = cache.database.stat().st_size
+
+    assert outcome == {"deleted": 5, "vacuumed": True, "cleaned_at": now}
+    assert size_after < size_before
+    # Entries within the last 5 days, active cooldowns, persisted results, and metadata must survive.
+    assert cache.get(f"{SNAPSHOT_VERSION}:{keep_day}") == {"ok": True}
+    assert cache.get(f"{BENCHMARK_VERSION}:{keep_day}:AMEX:SPY") == {"1d": 1.0}
+    assert cache.get(f"{BARS_VERSION}:{keep_day}:NASDAQ:AAPL") == {"bars": 1}
+    assert cache.get(f"sector-members-v1:{keep_day}:technology") == {"symbols": ["AAPL"]}
+    assert cache.get(f"{BARS_VERSION}:{recent_day}:NASDAQ:MSFT") == {"bars": 2}
+    assert cache.get(f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:FRESH_FAIL") == "active cooldown"
+    assert cache.get("result:uptrend:market:attempt") is not None
+    assert cache.get("result:uptrend:market:complete") is not None
+    assert cache.get(CLEANUP_META_KEY) == now
+    # Entries older than 5 days, legacy keys, and expired failure cooldowns must be removed.
+    assert cache.get(f"{SNAPSHOT_VERSION}:{old_day}") is None
+    assert cache.get(f"{BARS_VERSION}:{old_day}:NASDAQ:AAPL") is None
+    assert cache.get(f"bars-320-v1:{old_day}:NYSE:OLD") is None
+    assert cache.get(f"sector-members-v1:{old_day}:technology") is None
+    assert cache.get(f"failed:{BARS_VERSION}:{keep_day}:NASDAQ:OLD_FAIL") is None
+
+
+def test_cache_cleanup_if_due_runs_every_five_days(tmp_path, monkeypatch):
+    monkeypatch.delenv("STOCK_SCANNER_CACHE_CLEANUP_DAYS", raising=False)
+    monkeypatch.delenv("STOCK_SCANNER_CACHE_RETENTION_DAYS", raising=False)
+    assert cleanup_interval_days() == 5.0
+    assert cache_retention_days() == 5.0
+
+    cache = Cache(tmp_path)
+    t0 = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+    day_seconds = 86_400.0
+    cache.put(f"{BARS_VERSION}:2026-11-10:NASDAQ:OLD", {"v": 1})
+    cache.put(f"{BARS_VERSION}:2026-11-18:NASDAQ:RECENT", {"v": 2})
+    with cache.connect() as conn:
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key = ?",
+            (t0 - 10 * day_seconds, f"{BARS_VERSION}:2026-11-10:NASDAQ:OLD"),
+        )
+        conn.execute(
+            "UPDATE entries SET written = ? WHERE key = ?",
+            (t0 - 2 * day_seconds, f"{BARS_VERSION}:2026-11-18:NASDAQ:RECENT"),
+        )
+
+    first = cache.cleanup_if_due(keep_as_of=date(2026, 11, 20), now=t0)
+    assert first is not None and first["deleted"] == 1
+    assert cache.get(f"{BARS_VERSION}:2026-11-10:NASDAQ:OLD") is None
+    assert cache.get(f"{BARS_VERSION}:2026-11-18:NASDAQ:RECENT") == {"v": 2}
+    assert cache.next_cleanup_delay(now=t0 + 2 * day_seconds) == pytest.approx(3 * day_seconds)
+
+    # Before 5 days elapse, cleanup does not run even after the Nov 18 entry ages past 5 days.
+    assert cache.cleanup_if_due(keep_as_of=date(2026, 11, 25), now=t0 + 4.9 * day_seconds) is None
+    assert cache.get(f"{BARS_VERSION}:2026-11-18:NASDAQ:RECENT") == {"v": 2}
+
+    # Once 5 days elapse, cleanup runs again and prunes entries now older than 5 days.
+    second = cache.cleanup_if_due(keep_as_of=date(2026, 11, 25), now=t0 + 5.0 * day_seconds)
+    assert second is not None and second["deleted"] == 1
+    assert cache.get(f"{BARS_VERSION}:2026-11-18:NASDAQ:RECENT") is None
+
+    # Setting interval <= 0 disables automatic cleanup.
+    monkeypatch.setenv("STOCK_SCANNER_CACHE_CLEANUP_DAYS", "0")
+    assert cache.next_cleanup_delay(now=t0 + 30 * day_seconds) is None
+    assert cache.cleanup_if_due(keep_as_of=date(2026, 11, 25), now=t0 + 30 * day_seconds) is None
+
+
+def test_app_lifespan_runs_background_cache_cleanup(tmp_path):
+    cache = Cache(tmp_path)
+    cache.put(f"{BARS_VERSION}:2020-01-02:NASDAQ:STALE", {"old": True})
+    cache.put("result:uptrend:market:attempt", {"keep": True})
+
+    app = create_app(tmp_path, cache_dir=tmp_path, cleanup_interval_days=5, cache_retention_days=5)
+    with TestClient(app):
+        deadline = monotonic() + 3
+        while monotonic() < deadline:
+            if cache.get(CLEANUP_META_KEY) is not None:
+                break
+            sleep(0.02)
+    assert cache.get(CLEANUP_META_KEY) is not None
+    assert cache.get(f"{BARS_VERSION}:2020-01-02:NASDAQ:STALE") is None
+    assert cache.get("result:uptrend:market:attempt") == {"keep": True}

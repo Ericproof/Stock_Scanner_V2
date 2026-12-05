@@ -9,6 +9,12 @@ import pytest
 from backend.domain.calendar import sessions
 
 
+@pytest.fixture(autouse=True)
+def disable_default_cache_cleanup(monkeypatch):
+    """Prevent tests using default `create_app()` from mutating the local repository cache."""
+    monkeypatch.setenv("STOCK_SCANNER_CACHE_CLEANUP_DAYS", "0")
+
+
 @pytest.fixture
 def as_of():
     """Fixed NYSE trading session date shared across unit and API tests."""

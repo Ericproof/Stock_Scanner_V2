@@ -34,13 +34,10 @@ export function ScanFiltersForm({ initial, busy, onStart }: Props) {
   }
 
   return (
-    <form onSubmit={submit} className="border-y border-[var(--line)] py-4">
-      <fieldset
-        disabled={busy}
-        className="flex min-w-0 flex-wrap items-center gap-x-7 gap-y-3 text-sm disabled:opacity-70"
-      >
+    <form onSubmit={submit} className="panel-card filter-card">
+      <fieldset disabled={busy} className="filter-fieldset">
         <legend className="sr-only">扫描条件</legend>
-        <label className="flex items-center gap-2">
+        <label className="filter-field">
           <span>最低市值（亿美元）</span>
           <input
             type="number"
@@ -49,33 +46,26 @@ export function ScanFiltersForm({ initial, busy, onStart }: Props) {
             inputMode="decimal"
             value={cap}
             onChange={(event) => setCap(event.target.value)}
-            className="w-24 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1.5
-              tabular-nums focus-visible:outline-2 focus-visible:outline-emerald-600"
+            className="field-input"
           />
         </label>
-        <label className="flex items-center gap-2">
+        <label className="filter-checkbox">
           <input
             type="checkbox"
-            className="size-4 accent-emerald-600"
             checked={outperformSpy}
             onChange={(event) => setOutperformSpy(event.target.checked)}
           />
           <span>6 个月跑赢 SPY</span>
         </label>
-        <label className="flex items-center gap-2">
+        <label className="filter-checkbox">
           <input
             type="checkbox"
-            className="size-4 accent-emerald-600"
             checked={nearHigh}
             onChange={(event) => setNearHigh(event.target.checked)}
           />
           <span>距 52 周高点不超过 25%</span>
         </label>
-        <button
-          type="submit"
-          className="ml-auto cursor-pointer rounded-md bg-emerald-600 px-4 py-2
-            font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait"
-        >
+        <button type="submit" className="btn btn-primary ml-auto">
           {busy ? "正在扫描…" : "开始扫描"}
         </button>
       </fieldset>

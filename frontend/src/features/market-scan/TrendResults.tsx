@@ -32,53 +32,65 @@ export function TrendResults({ result }: { result: MarketScanResult }) {
 
   return (
     <TabGroup selectedIndex={selected} onChange={setSelected}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)]">
-        <TabList aria-label="候选类型" className="flex flex-wrap gap-5">
-          {tabs.map((group) => (
-            <Tab
-              key={group}
-              className="cursor-pointer border-b-2 border-transparent py-2 text-sm font-medium
-                text-[var(--muted)] outline-offset-2 hover:text-emerald-950 data-selected:border-emerald-600
-                data-selected:text-emerald-700 dark:hover:text-white
-                dark:data-selected:border-emerald-400 dark:data-selected:text-emerald-400"
-            >
-              {group === "all" ? "全部" : trendLabels[group]} {number.format(groups[group].length)}
-            </Tab>
-          ))}
-        </TabList>
-        <div className="flex items-center gap-4 py-1 text-sm">
-          <label className="flex items-center gap-2">
-            <span>排名周期</span>
-            <select
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as TrendPeriod)}
-              className="rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 py-1.5"
-            >
-              {trendPeriodIds.map((id) => <option key={id} value={id}>{trendPeriods[id]}</option>)}
-            </select>
-          </label>
+      <div className="panel-card">
+        <div className="card-tabbar">
+          <TabList aria-label="候选类型" className="card-tablist">
+            {tabs.map((group) => (
+              <Tab key={group} className="card-tab">
+                <span>{group === "all" ? "全部" : trendLabels[group]}</span>
+                <span className="tab-count">{number.format(groups[group].length)}</span>
+              </Tab>
+            ))}
+          </TabList>
           <button
             type="button"
             disabled={activeRows.length === 0}
             onClick={() => downloadResult(result.as_of, activeRows)}
-            className="cursor-pointer py-1 font-medium text-emerald-700 hover:underline
-              disabled:cursor-not-allowed disabled:opacity-45 dark:text-emerald-400"
+            className="btn btn-secondary btn-sm"
           >
-            导出 CSV
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 2.5V10M8 10L5.25 7.25M8 10L10.75 7.25M3 12.5H13"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>导出 CSV</span>
           </button>
         </div>
+        <div className="table-toolbar">
+          <div className="toolbar-group">
+            <span className="toolbar-label">排名周期</span>
+            <div className="segmented-control" role="group" aria-label="排名周期">
+              {trendPeriodIds.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="segmented-item"
+                  aria-pressed={id === period}
+                  onClick={() => setPeriod(id)}
+                >
+                  {trendPeriods[id]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <span className="count">共 {number.format(activeRows.length)} 只</span>
+        </div>
+        <TabPanels>
+          {tabs.map((group) => (
+            <TabPanel key={group}>
+              {groups.all.length === 0 && result.stocks.length > 0 ? (
+                <p className="empty-state">本次结果暂无{trendPeriods[period]}排名。较早的扫描结果可通过重新扫描更新。</p>
+              ) : (
+                <TrendTable rows={groups[group]} period={period} />
+              )}
+            </TabPanel>
+          ))}
+        </TabPanels>
       </div>
-      <TabPanels className="mt-3 rounded-lg border border-[var(--line)] bg-[var(--surface)]">
-        {tabs.map((group) => (
-          <TabPanel key={group}>
-            {groups.all.length === 0 && result.stocks.length > 0 ? (
-              <p className="empty-state">本次结果暂无{trendPeriods[period]}排名。较早的扫描结果可通过重新扫描更新。</p>
-            ) : (
-              <TrendTable rows={groups[group]} period={period} />
-            )}
-          </TabPanel>
-        ))}
-      </TabPanels>
     </TabGroup>
   );
 }

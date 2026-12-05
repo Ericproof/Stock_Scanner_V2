@@ -5,13 +5,17 @@
  * column against the broad market benchmark (SPY).
  */
 
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { formatPercent } from "../../shared/format";
 import type { VolumeMetrics } from "../../shared/format";
+import { Pagination } from "../../shared/Pagination";
 import { VolumeCells, VolumeHeaders } from "../../shared/VolumeCells";
-import { benchmarkStatusLabels, periods } from "./types";
+import { benchmarkStatusLabels, benchmarkStatusTooltips, periods } from "./types";
 import type { BenchmarkStatus, Performance, Period } from "./types";
+
+const PAGE_SIZE = 50;
 
 interface RankingRow {
   key: string;
@@ -24,6 +28,7 @@ interface RankingRow {
 interface Props {
   label: string;
   extraLabel: string;
+  extraSublabel?: string;
   activePeriod: Period;
   spyReturnPct: number | null;
   showRs?: boolean;
@@ -41,28 +46,79 @@ const statusTone: Record<BenchmarkStatus, string> = {
 export function RankingTable({
   label,
   extraLabel,
+  extraSublabel,
   activePeriod,
   spyReturnPct,
   showRs = false,
   showVolume = false,
   rows,
 }: Props) {
+  const [page, setPage] = useState(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setPage(1);
+  }, [rows, activePeriod]);
+
   if (rows.length === 0) {
     return <p className="empty-state">这个周期暂无可排名的行情数据。</p>;
   }
 
   const periodLabel = periods.find(({ id }) => id === activePeriod)?.label ?? activePeriod;
+  const isDetailed = showRs || showVolume;
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const visibleRows = rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  function handlePageChange(nextPage: number) {
+    setPage(nextPage);
+    const el = scrollRef.current;
+    if (el && el.getBoundingClientRect().top < 0) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
 
   return (
-    <div className="table-scroll" tabIndex={0} aria-label="涨幅排名表">
-      <table className="ranking-table">
+    <>
+      <div ref={scrollRef} className="table-scroll" tabIndex={0} aria-label="涨幅排名表">
+      <table className={isDetailed ? "ranking-table ranking-table--detailed" : "ranking-table ranking-table--summary"}>
+        <colgroup>
+          {isDetailed ? (
+            <>
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "19%" }} />
+              <col style={{ width: "12.5%" }} />
+              <col style={{ width: "11.5%" }} />
+              {showRs && <col style={{ width: "11%" }} />}
+              <col style={{ width: "16.5%" }} />
+              {showVolume && (
+                <>
+                  <col style={{ width: "10.5%" }} />
+                  <col style={{ width: "13%" }} />
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "38%" }} />
+              <col style={{ width: "16%" }} />
+              <col style={{ width: "18%" }} />
+              <col style={{ width: "20%" }} />
+            </>
+          )}
+        </colgroup>
         <thead>
           <tr>
-            <th scope="col">{label}</th>
-            <th scope="col">{extraLabel}</th>
-            <th scope="col" className="active-column">
+            <th scope="col" className="col-left">排名</th>
+            <th scope="col" className="col-left">{label}</th>
+            <th scope="col">
+              <span>{extraLabel}</span>
+              {extraSublabel && <small>{extraSublabel}</small>}
+            </th>
+            <th scope="col" className="active-column" aria-sort="descending">
               <span>{periodLabel}涨幅</span>
-              <small>涨幅 / 排名</small>
+              <small>按涨幅排序</small>
             </th>
             {showRs && (
               <th scope="col" title="在全市场市值达标股票中的同期涨幅百分位评分（1–99，越高越强）">
@@ -78,18 +134,20 @@ export function RankingTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {visibleRows.map((row) => {
             const { return_pct: change, rank, excess_spy_pct: excess, vs_spy: status, rs_score: rs } =
               row.performance[activePeriod];
             const direction = change === null || change === 0 ? "" : change > 0 ? "positive" : "negative";
             const excessDirection = excess === null || excess === 0 ? "" : excess > 0 ? "positive" : "negative";
             return (
               <tr key={row.key}>
-                <th scope="row">{row.label}</th>
+                <td className="col-left rank-cell">
+                  {rank === null ? "—" : <span aria-label={`第 ${rank} 名`}>#{rank}</span>}
+                </td>
+                <th scope="row" className="col-left name-cell">{row.label}</th>
                 <td className="secondary-cell">{row.extra}</td>
                 <td className="active-column">
-                  <span className={direction}>{formatPercent(change)}</span>
-                  {rank !== null && <small className="rank" aria-label={`第 ${rank} 名`}>#{rank}</small>}
+                  <span className={`pct-value ${direction}`.trim()}>{formatPercent(change)}</span>
                 </td>
                 {showRs && (
                   <td>
@@ -104,10 +162,16 @@ export function RankingTable({
                   {status === null ? (
                     <span className="secondary-cell">—</span>
                   ) : (
-                    <>
-                      <span className={excessDirection}>{formatPercent(excess)}</span>
-                      <span className={`spy-badge ${statusTone[status]}`}>{benchmarkStatusLabels[status]}</span>
-                    </>
+                    <div className="spy-cell">
+                      <span className={`pct-value spy-excess ${excessDirection}`.trim()}>{formatPercent(excess)}</span>
+                      <span
+                        className={`spy-badge ${statusTone[status]}`}
+                        title={benchmarkStatusTooltips[status]}
+                        aria-label={benchmarkStatusTooltips[status]}
+                      >
+                        {benchmarkStatusLabels[status]}
+                      </span>
+                    </div>
                   )}
                 </td>
                 {showVolume && <VolumeCells volume={row.volume} />}
@@ -116,6 +180,14 @@ export function RankingTable({
           })}
         </tbody>
       </table>
-    </div>
+      </div>
+      <Pagination
+        page={currentPage}
+        pageSize={PAGE_SIZE}
+        totalItems={rows.length}
+        itemLabel={isDetailed ? "只" : "个"}
+        onPageChange={handlePageChange}
+      />
+    </>
   );
 }

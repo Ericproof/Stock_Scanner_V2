@@ -43,20 +43,14 @@ export function ThemeSwitch() {
   }
 
   return (
-    <Field className="ml-auto flex shrink-0 items-center gap-2 text-sm">
-      <Label className="cursor-pointer text-slate-600 dark:text-slate-300">夜间模式</Label>
+    <Field className="theme-switch-field">
+      <Label className="theme-switch-label">夜间模式</Label>
       <Switch
         checked={dark}
         onChange={changeTheme}
-        className="group relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full
-          bg-slate-400 p-0.5 transition-colors duration-200 focus-visible:outline-2
-          focus-visible:outline-offset-2 focus-visible:outline-emerald-600 data-checked:bg-emerald-600"
+        className="theme-switch-track"
       >
-        <span
-          aria-hidden="true"
-          className="pointer-events-none size-5 translate-x-0 rounded-full bg-white shadow-xs
-            transition-transform duration-200 group-data-checked:translate-x-5"
-        />
+        <span aria-hidden="true" className="theme-switch-thumb" />
       </Switch>
     </Field>
   );

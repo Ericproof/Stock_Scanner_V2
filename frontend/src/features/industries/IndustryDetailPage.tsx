@@ -6,7 +6,7 @@
 
 import { useLoaderData } from "react-router";
 
-import { marketCap, number, tradingViewUrl, USD_PER_CAP_UNIT } from "../../shared/format";
+import { marketCapTable, number, tradingViewUrl, USD_PER_CAP_UNIT } from "../../shared/format";
 import { translateIndustry } from "../../shared/taxonomy";
 import { industryPath, loadStocks, rankingUrl } from "./loaders";
 import { RankingPage } from "./RankingPage";
@@ -28,7 +28,8 @@ export function IndustryDetailPage() {
     >
       <RankingTable
         label="股票代码"
-        extraLabel="市值（亿美元）"
+        extraLabel="市值"
+        extraSublabel="亿美元"
         activePeriod={data.period}
         spyReturnPct={data.spy_return_pct}
         showRs
@@ -40,12 +41,13 @@ export function IndustryDetailPage() {
               href={tradingViewUrl(stock.ticker)}
               target="_blank"
               rel="noreferrer"
+              className="ticker-link"
               title={`在 TradingView 打开 ${stock.ticker}`}
             >
               {stock.ticker}
             </a>
           ),
-          extra: marketCap.format(stock.market_cap_usd / USD_PER_CAP_UNIT),
+          extra: marketCapTable.format(stock.market_cap_usd / USD_PER_CAP_UNIT),
           performance: stock.performance,
           volume: stock,
         }))}

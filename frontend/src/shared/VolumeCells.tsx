@@ -66,18 +66,18 @@ export function VolumeCells({ volume }: { volume?: VolumeMetrics }) {
           </span>
         )}
       </td>
-      <td>
+      <td className="volume-status-td">
         {status === null ? (
           <span className="secondary-cell" title={statusTooltip}>—</span>
         ) : (
-          <span className="volume-status-cell" title={statusTooltip}>
+          <div className="volume-status-cell" title={statusTooltip}>
             <span className={`status-badge ${status === "warning" ? "warning" : "positive"}`}>
               {volumeStatusLabels[status]}
             </span>
             {status === "warning" && warningDetail && (
               <small className="volume-detail">{warningDetail}</small>
             )}
-          </span>
+          </div>
         )}
       </td>
     </>

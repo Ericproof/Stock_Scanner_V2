@@ -57,7 +57,7 @@ npm --prefix frontend run build
 - For the industry leaderboard, the backend groups stocks by TradingView’s `industry` field and excludes stocks below **USD 5 billion** in market capitalization or with missing market cap before calculating ranks and equal-weight industry returns (using constituents with data for that period). Ties share the best rank.
 - The app operates on the latest complete US (NYSE) trading session snapshot. On a fresh install, if you open the app during trading hours and no prior snapshot exists, reload the page at least **30 minutes after the US market closes**. In the industry leaderboard, 1-day returns come from TradingView’s daily `change` field, while longer periods use TradingView Screener Performance (`Perf.W`–`Perf.6M`).
 - For the full-market trend scanner, a single-flight background worker downloads and verifies up to 1,008 daily OHLCV sessions from Yahoo Finance (cross-checked against TradingView closes, repairing 1–3 day gaps only from complete 30-minute regular-session bars), evaluates EMA50/EMA200 trend rules, 52-week range, SPY relative strength, 6-period returns and ranks (`1d`–`1y`), and the SPY/QQQ traffic-light signal.
-- FastAPI serves the built frontend (`frontend/dist`) together with the industry and market-scan APIs on the same port. The data layer stores daily snapshots, verified daily bars, and persisted scan results in SQLite under `.cache/stock_scanner` by default. Set `STOCK_SCANNER_CACHE_DIR` to use another directory. See the [architecture diagram](#architecture-diagram) and [project architecture notes](docs/architecture.md).
+- FastAPI serves the built frontend (`frontend/dist`) together with the industry and market-scan APIs on the same port. The data layer stores daily snapshots, verified daily bars, and persisted scan results in SQLite under `.cache/stock_scanner` by default, and automatically runs cleanup every 5 days (`STOCK_SCANNER_CACHE_CLEANUP_DAYS`, set to `0` to disable) to keep only the most recent 5 days of cache data (`STOCK_SCANNER_CACHE_RETENTION_DAYS`, while preserving persisted scan results and the latest active session) and compact the database. Set `STOCK_SCANNER_CACHE_DIR` to use another directory. See the [architecture diagram](#architecture-diagram) and [project architecture notes](docs/architecture.md).
 
 ## 中文说明
 
@@ -116,7 +116,7 @@ npm --prefix frontend run build
 - 行业榜按 TradingView 的 `industry` 字段分组。在计算排名和行业等权涨幅前，会排除市值低于 **50 亿美元**或缺少市值的股票；行业涨幅按有同期数据的成分股等权计算，同涨幅并列。
 - 应用使用最近一个完整美股（NYSE）交易日的快照。首次在盘中打开时，如果尚无上一交易日的缓存，请在美股收盘至少 **30 分钟后**重新加载。行业榜的 1 天涨幅采用 TradingView 的 `change` 字段，其余周期采用 TradingView Screener Performance（`Perf.W`–`Perf.6M`）。
 - 全市场趋势扫描由单任务后台线程执行，从 Yahoo Finance 拉取并核验最多 1,008 个交易日的完整日线（与 TradingView 收盘价交叉核验，仅用完整 30 分钟常规时段 K 线修补 1–3 天缺口），计算 EMA50/EMA200 趋势规则、52 周高低点位置、相对 SPY 强弱、6 周期涨幅排名（`1d`–`1y`）以及 SPY/QQQ 大盘综合灯信号。
-- FastAPI 在同一端口提供构建好的前端（`frontend/dist`）以及行业榜和全市场扫描接口。数据层默认将日快照、核验日线和扫描结果写入 `.cache/stock_scanner` 下的 SQLite 缓存，可通过 `STOCK_SCANNER_CACHE_DIR` 更改。更多说明见下方[架构图](#architecture-diagram)及[项目架构](docs/architecture.md)。
+- FastAPI 在同一端口提供构建好的前端（`frontend/dist`）以及行业榜和全市场扫描接口。数据层默认将日快照、核验日线和扫描结果写入 `.cache/stock_scanner` 下的 SQLite 缓存，可通过 `STOCK_SCANNER_CACHE_DIR` 更改；并默认每 5 天自动清理一次缓存（`STOCK_SCANNER_CACHE_CLEANUP_DAYS`，设为 `0` 关闭），只保留最近 5 天的数据（`STOCK_SCANNER_CACHE_RETENTION_DAYS`，同时保留已保存的扫描结果与当前最新交易日缓存）并执行压缩回收空间。更多说明见下方[架构图](#architecture-diagram)及[项目架构](docs/architecture.md)。
 
 ## Architecture Diagram
 

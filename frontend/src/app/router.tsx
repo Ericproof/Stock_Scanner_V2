@@ -32,7 +32,7 @@ function AppLayout() {
             <BrandMark />
             <span>Trend Scanner</span>
           </Link>
-          <nav className="flex self-stretch gap-3 sm:gap-7" aria-label="主导航">
+          <nav className="site-nav" aria-label="主导航">
             <NavLink className="header-link" to="/industries">行业榜</NavLink>
             <NavLink className="header-link" to="/market-scan">全市场趋势</NavLink>
           </nav>
@@ -64,7 +64,9 @@ function RouteError() {
       {missing ? (
         <Link to="/industries">返回行业榜</Link>
       ) : (
-        <button type="button" onClick={() => window.location.reload()}>重新加载</button>
+        <button type="button" className="btn btn-secondary" onClick={() => window.location.reload()}>
+          重新加载
+        </button>
       )}
     </section>
   );

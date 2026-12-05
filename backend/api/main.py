@@ -5,13 +5,16 @@ background job manager to `app.state`, serves Vite's static assets under `/asset
 and returns `index.html` for client-side routes so deep links and page refreshes work.
 """
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..application.cache_maintenance import CacheCleanupWorker
 from ..application.scan_jobs import MarketScanJobs
+from ..data.cache import DEFAULT_CACHE
 from .routers.industries import router as industries_router
 from .routers.market import router as market_router
 
@@ -19,13 +22,36 @@ from .routers.market import router as market_router
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
-def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
+def create_app(
+    frontend_dist: Path = FRONTEND_DIST,
+    *,
+    cache_dir: Path | None = None,
+    cleanup_interval_days: float | None = None,
+    cache_retention_days: float | None = None,
+    cleanup_check_interval_seconds: float = 3600,
+) -> FastAPI:
     """Create and configure the FastAPI application instance."""
-    app = FastAPI(title="Trend Scanner API")
+    cleanup_worker = CacheCleanupWorker(
+        cache_dir=DEFAULT_CACHE if cache_dir is None else cache_dir,
+        interval_days=cleanup_interval_days,
+        retention_days=cache_retention_days,
+        check_interval_seconds=cleanup_check_interval_seconds,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        cleanup_worker.start()
+        try:
+            yield
+        finally:
+            cleanup_worker.stop()
+
+    app = FastAPI(title="Trend Scanner API", lifespan=lifespan)
     app.include_router(industries_router)
     app.include_router(market_router)
     # Single-process background job coordinator for whole-market trend scans.
     app.state.market_scan_jobs = MarketScanJobs()
+    app.state.cache_cleanup_worker = cleanup_worker
     app.mount("/assets", StaticFiles(directory=frontend_dist / "assets", check_dir=False), name="assets")
 
     @app.get("/favicon.svg", include_in_schema=False)

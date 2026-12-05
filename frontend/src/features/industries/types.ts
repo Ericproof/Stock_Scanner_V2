@@ -19,9 +19,15 @@ export type Period = (typeof periods)[number]["id"];
 export type BenchmarkStatus = "outperform" | "underperform" | "flat";
 
 export const benchmarkStatusLabels: Record<BenchmarkStatus, string> = {
+  outperform: "强",
+  underperform: "弱",
+  flat: "持平",
+};
+
+export const benchmarkStatusTooltips: Record<BenchmarkStatus, string> = {
   outperform: "强于大盘",
   underperform: "弱于大盘",
-  flat: "持平",
+  flat: "与大盘持平",
 };
 
 export interface Performance {

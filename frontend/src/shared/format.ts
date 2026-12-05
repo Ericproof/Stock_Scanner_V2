@@ -5,6 +5,10 @@
 
 export const number = new Intl.NumberFormat("zh-CN");
 export const marketCap = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+export const marketCapTable = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 /** Conversion factor from raw USD to 100-million USD display units ("亿美元"). */
 export const USD_PER_CAP_UNIT = 100_000_000;
 
