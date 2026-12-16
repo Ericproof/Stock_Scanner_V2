@@ -54,6 +54,11 @@ def create_app(
     app.state.cache_cleanup_worker = cleanup_worker
     app.mount("/assets", StaticFiles(directory=frontend_dist / "assets", check_dir=False), name="assets")
 
+    @app.get("/api/health", include_in_schema=False)
+    def health():
+        """Lightweight readiness probe for container healthchecks."""
+        return {"status": "ok"}
+
     @app.get("/favicon.svg", include_in_schema=False)
     def favicon():
         icon = frontend_dist / "favicon.svg"

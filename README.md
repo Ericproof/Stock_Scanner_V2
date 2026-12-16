@@ -15,7 +15,7 @@ A React, TypeScript, Vite, and React Router frontend served by a Python FastAPI 
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.lock
+.venv/bin/python -m pip install --find-links ./vendor -r requirements.lock
 npm --prefix frontend ci
 ```
 
@@ -26,21 +26,23 @@ npm --prefix frontend run build
 .venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8501
 ```
 
-Open [the industry leaderboard](http://127.0.0.1:8501/industries), [the full-market scanner](http://127.0.0.1:8501/market-scan), or [the API documentation](http://127.0.0.1:8501/docs). On macOS, you can also double-click `启动选股器.command` after installing the dependencies. If port 8501 is already in use, choose another port with `--port` and use it in the browser URL.
+Open [the industry leaderboard](http://127.0.0.1:8501/industries), [the full-market scanner](http://127.0.0.1:8501/market-scan), or [the API documentation](http://127.0.0.1:8501/docs). If port 8501 is already in use, choose another port with `--port` and use it in the browser URL.
 
 ### Frontend development with hot reload
 
 Keep FastAPI running on port 8501. In a second terminal, run `npm --prefix frontend run dev` and open the local URL printed by Vite. Vite forwards `/api` requests to FastAPI.
 
-### Run with Docker Compose
+### Run with Docker Compose (recommended)
 
-Build and start the single-container app (FastAPI + built frontend) on `127.0.0.1:8501` with a persistent SQLite cache (`scanner_cache` volume):
+Build and start the two-container stack (**Nginx frontend** + **FastAPI backend**) on `127.0.0.1:8501` with a persistent SQLite cache (`scanner_cache` volume):
 
 ```bash
 docker compose up -d --build
 ```
 
-To use another host port, set `PORT` (for example, `PORT=8502 docker compose up -d --build`). Stop the container with `docker compose down`.
+On macOS, you can double-click `启动选股器.command` for one-click startup (auto-starts Docker Desktop if needed, builds/starts both containers, waits for health checks, and opens the browser) and double-click `停止选股器.command` (or run `docker compose down`) to stop the containers while preserving the `scanner_cache` volume.
+
+To customize host port or cache retention, copy `.env.example` to `.env` or override inline (for example, `PORT=8502 docker compose up -d --build`).
 
 ### Run the checks
 
@@ -74,7 +76,7 @@ npm --prefix frontend run build
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.lock
+.venv/bin/python -m pip install --find-links ./vendor -r requirements.lock
 npm --prefix frontend ci
 ```
 
@@ -85,21 +87,23 @@ npm --prefix frontend run build
 .venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8501
 ```
 
-打开[行业涨幅榜](http://127.0.0.1:8501/industries)、[全市场趋势](http://127.0.0.1:8501/market-scan)或 [API 文档](http://127.0.0.1:8501/docs)。macOS 下安装完依赖后，也可以双击 `启动选股器.command`。如果 8501 端口已被占用，可用 `--port` 换一个端口，并用对应的浏览器地址打开。
+打开[行业涨幅榜](http://127.0.0.1:8501/industries)、[全市场趋势](http://127.0.0.1:8501/market-scan)或 [API 文档](http://127.0.0.1:8501/docs)。如果 8501 端口已被占用，可用 `--port` 换一个端口，并用对应的浏览器地址打开。
 
 ### 前端开发和热更新
 
 让 FastAPI 在 8501 端口运行，另开终端执行 `npm --prefix frontend run dev`，打开 Vite 打印的本地地址。Vite 会把 `/api` 请求转发给 FastAPI。
 
-### 使用 Docker Compose 运行
+### 使用 Docker Compose 一键运行（推荐）
 
-构建并在 `127.0.0.1:8501` 启动单容器应用（FastAPI + 构建好的前端），SQLite 缓存会持久化到 `scanner_cache` 命名卷：
+构建并在 `127.0.0.1:8501` 启动双容器应用（**Nginx 前端容器** + **FastAPI 后端容器**），SQLite 缓存持久化在 `scanner_cache` 命名卷中：
 
 ```bash
 docker compose up -d --build
 ```
 
-如需更换宿主机端口，可设置 `PORT`（例如 `PORT=8502 docker compose up -d --build`）。停止容器请运行 `docker compose down`。
+macOS 下可直接双击 `启动选股器.command` 一键启动（自动拉起 Docker Desktop、构建并启动前后端容器、等待健康检查通过后自动打开浏览器）；双击 `停止选股器.command`（或运行 `docker compose down`）即可停止服务，同时保留 `scanner_cache` 历史缓存卷。
+
+如需修改宿主机端口或缓存清理周期，可复制 `.env.example` 为 `.env` 调整配置，或临时传入环境变量（例如 `PORT=8502 docker compose up -d --build`）。
 
 ### 运行检查
 

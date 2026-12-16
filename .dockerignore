@@ -1,11 +1,15 @@
 .venv
 .cache
 .pytest_cache
+.ruff_cache
 __pycache__
 **/__pycache__
 *.egg-info
 .git
 .env*
+.DS_Store
 tests
-frontend/node_modules
-frontend/dist
+docs
+frontend
+*.command
+README.md

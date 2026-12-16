@@ -1,14 +1,12 @@
 services:
-  scanner:
+  backend:
     build:
       context: .
-      dockerfile: Dockerfile
-    ports:
-      - "127.0.0.1:${PORT:-8501}:8501"
+      dockerfile: backend/Dockerfile
     environment:
       STOCK_SCANNER_CACHE_DIR: /data
-      STOCK_SCANNER_CACHE_CLEANUP_DAYS: "5"
-      STOCK_SCANNER_CACHE_RETENTION_DAYS: "5"
+      STOCK_SCANNER_CACHE_CLEANUP_DAYS: ${STOCK_SCANNER_CACHE_CLEANUP_DAYS:-5}
+      STOCK_SCANNER_CACHE_RETENTION_DAYS: ${STOCK_SCANNER_CACHE_RETENTION_DAYS:-5}
       PYTHONUNBUFFERED: "1"
     volumes:
       - scanner_cache:/data
@@ -23,17 +21,45 @@ services:
           "CMD",
           "python",
           "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/industries', timeout=3)",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/health', timeout=3)",
         ]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 15s
+      start_interval: 2s
     deploy:
       resources:
         limits:
           cpus: "1.5"
           memory: 2g
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PORT:-8501}:80"
+    init: true
+    stop_grace_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/nginx-health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
 
 volumes:
   scanner_cache:
