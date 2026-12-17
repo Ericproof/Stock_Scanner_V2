@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..application.cache_maintenance import CacheCleanupWorker
 from ..application.scan_jobs import MarketScanJobs
+from ..application.snapshot_sync import SnapshotSyncWorker
 from ..data.cache import DEFAULT_CACHE
 from .routers.industries import router as industries_router
 from .routers.market import router as market_router
@@ -29,21 +30,29 @@ def create_app(
     cleanup_interval_days: float | None = None,
     cache_retention_days: float | None = None,
     cleanup_check_interval_seconds: float = 3600,
+    enable_snapshot_sync: bool | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
+    resolved_cache_dir = DEFAULT_CACHE if cache_dir is None else cache_dir
     cleanup_worker = CacheCleanupWorker(
-        cache_dir=DEFAULT_CACHE if cache_dir is None else cache_dir,
+        cache_dir=resolved_cache_dir,
         interval_days=cleanup_interval_days,
         retention_days=cache_retention_days,
         check_interval_seconds=cleanup_check_interval_seconds,
+    )
+    snapshot_sync_worker = SnapshotSyncWorker(
+        cache_dir=resolved_cache_dir,
+        enabled=enable_snapshot_sync,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         cleanup_worker.start()
+        snapshot_sync_worker.start()
         try:
             yield
         finally:
+            snapshot_sync_worker.stop()
             cleanup_worker.stop()
 
     app = FastAPI(title="Trend Scanner API", lifespan=lifespan)
@@ -52,6 +61,7 @@ def create_app(
     # Single-process background job coordinator for whole-market trend scans.
     app.state.market_scan_jobs = MarketScanJobs()
     app.state.cache_cleanup_worker = cleanup_worker
+    app.state.snapshot_sync_worker = snapshot_sync_worker
     app.mount("/assets", StaticFiles(directory=frontend_dist / "assets", check_dir=False), name="assets")
 
     @app.get("/api/health", include_in_schema=False)

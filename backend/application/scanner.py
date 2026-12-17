@@ -10,7 +10,7 @@ Coordinates the end-to-end pipeline:
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -53,10 +53,14 @@ def scan(
     with cache.lock("scan"):
         report(0.01, f"目标完整交易日：{window.as_of}")
         snapshot, source_metadata = tv.fetch(window, report, force)
-        result = ScanResult(window.as_of, config, metadata=dict(source_metadata))
+        raw_as_of = source_metadata.get("snapshot_as_of")
+        effective_as_of = date.fromisoformat(raw_as_of) if isinstance(raw_as_of, str) else window.as_of
+        if effective_as_of != window.as_of:
+            report(0.05, f"盘中回退使用最近缓存快照：{effective_as_of}")
+        result = ScanResult(effective_as_of, config, metadata=dict(source_metadata))
         if config.sector:
             sectors = sector_provider or YahooSectorProvider(cache)
-            snapshot, sector_metadata = sectors.fetch(snapshot, config.sector, window.as_of, report, force)
+            snapshot, sector_metadata = sectors.fetch(snapshot, config.sector, effective_as_of, report, force)
             result.metadata.update(sector_metadata)
         members = []
         if config.industry is not None:
@@ -73,15 +77,15 @@ def scan(
         requested = pd.DataFrame(
             {"ticker": list(dict.fromkeys([*MARKET_TICKERS, *candidates.ticker, *members]))}
         )
-        histories, history_issues, usage = yahoo.fetch(requested, window.as_of, report, force)
+        histories, history_issues, usage = yahoo.fetch(requested, effective_as_of, report, force)
         scan_tickers = {*MARKET_TICKERS, *candidates.ticker}
         result.issues.extend(issue for issue in history_issues if issue["ticker"] in scan_tickers)
         result.metadata["history_usage"] = usage
-        result.metadata["market_lights"] = market_lights(histories, window.as_of)
+        result.metadata["market_lights"] = market_lights(histories, effective_as_of)
         report(0.9, "筛选趋势并计算相对强度")
         evaluate_uptrends(candidates, histories, result)
         if config.industry is not None:
-            result.metadata["industry_performance"] = industry_performance(members, histories, window.as_of)
+            result.metadata["industry_performance"] = industry_performance(members, histories, effective_as_of)
             result.metadata["industry_min_market_cap_usd"] = INDUSTRY_MIN_CAP_USD
         result.metadata.update(
             {
@@ -93,7 +97,7 @@ def scan(
         cache.save_result(result)
         report(1, f"完成，保留{len(result.stocks)}只")
     try:
-        cache.cleanup_if_due(keep_as_of=window.as_of)
+        cache.cleanup_if_due(keep_as_of=effective_as_of)
     except Exception:
         logger.exception("Post-scan SQLite cache cleanup failed")
     return result

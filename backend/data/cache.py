@@ -107,6 +107,21 @@ class Cache:
                 else:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
+    def list_dated_keys(self, prefix: str, *, before_or_on: date | None = None) -> list[tuple[date, str]]:
+        """Return `(date, key)` pairs matching `prefix:*` sorted newest-first."""
+        with self.connect() as connection:
+            rows = connection.execute("SELECT key FROM entries WHERE key LIKE ?", (f"{prefix}:%",)).fetchall()
+        matched: list[tuple[date, str]] = []
+        for (key,) in rows:
+            entry_date = _embedded_key_date(key)
+            if entry_date is None:
+                continue
+            if before_or_on is not None and entry_date > before_or_on:
+                continue
+            matched.append((entry_date, key))
+        matched.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return matched
+
     def get(self, key, max_age=None):
         """Fetch and parse a cached JSON payload, returning None if missing or expired."""
         with self.connect() as connection:
@@ -195,6 +210,12 @@ class Cache:
                 "SELECT key, written FROM entries "
                 "WHERE key NOT LIKE 'result:%' AND key NOT LIKE 'cache:meta:%'"
             ).fetchall()
+            latest_snapshot_date: date | None = None
+            for key, _ in rows:
+                if key.startswith("snapshot-rewrite-v1:"):
+                    entry_date = _embedded_key_date(key)
+                    if entry_date is not None and (latest_snapshot_date is None or entry_date > latest_snapshot_date):
+                        latest_snapshot_date = entry_date
             for key, written in rows:
                 entry_date = _embedded_key_date(key)
                 if key.startswith("failed:"):
@@ -204,6 +225,12 @@ class Cache:
                         stale_keys.append(key)
                     continue
                 if keep_day is not None and entry_date == keep_day:
+                    continue
+                if (
+                    latest_snapshot_date is not None
+                    and entry_date == latest_snapshot_date
+                    and (key.startswith("snapshot-rewrite-v1:") or key.startswith("benchmark-v1:"))
+                ):
                     continue
                 if written < cutoff_ts or (entry_date is not None and entry_date < cutoff_date):
                     stale_keys.append(key)

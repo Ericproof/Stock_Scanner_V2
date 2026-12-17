@@ -126,7 +126,12 @@ class TradingViewProvider:
         )
 
     def fetch(self, window, progress, force=False, *, require_performance=False):
-        """Return the TradingView snapshot for `window.as_of`, reusing cache whenever valid."""
+        """Return the TradingView snapshot for `window.as_of`, reusing cache whenever valid.
+
+        During US market hours (`not window.can_refresh`), if `window.as_of` has no cached
+        snapshot yet, falls back to the most recent earlier cached EOD snapshot so pages
+        and scans remain usable instead of failing until after market close.
+        """
         key = f"{SNAPSHOT_VERSION}:{window.as_of}"
         with self.cache.lock("source:tradingview"):
             cached = self.cache.get(key)
@@ -137,8 +142,32 @@ class TradingViewProvider:
                 if require_performance and not window.can_refresh and not (has_cap and has_performance):
                     raise DataProblem("当前缓存缺少市值或涨幅字段，待美股收盘后可更新行业榜")
                 if not window.can_refresh or (has_cap and (has_performance or not require_performance)):
-                    return snapshot, {"snapshot_cached": True, "snapshot_calls": 0}
+                    return snapshot, {
+                        "snapshot_cached": True,
+                        "snapshot_calls": 0,
+                        "snapshot_as_of": window.as_of.isoformat(),
+                        "snapshot_stale": False,
+                    }
             if not window.can_refresh:
+                for fallback_date, fallback_key in self.cache.list_dated_keys(
+                    SNAPSHOT_VERSION, before_or_on=window.as_of
+                ):
+                    if fallback_date == window.as_of:
+                        continue
+                    fallback_raw = self.cache.get(fallback_key)
+                    if not fallback_raw:
+                        continue
+                    snapshot = frame_load(fallback_raw)
+                    has_cap = {"market_cap_basic", "market_cap"} & set(snapshot.columns)
+                    has_performance = set(PERFORMANCE_FIELDS.values()).issubset(snapshot.columns)
+                    if require_performance and not (has_cap and has_performance):
+                        continue
+                    return snapshot, {
+                        "snapshot_cached": True,
+                        "snapshot_calls": 0,
+                        "snapshot_as_of": fallback_date.isoformat(),
+                        "snapshot_stale": True,
+                    }
                 raise DataProblem(
                     f"没有{window.as_of}的全市场快照。请在美股收盘30分钟后扫描一次；"
                     "盘中无法用实时接口还原昨日快照。"
@@ -175,7 +204,12 @@ class TradingViewProvider:
             if not data.snapshot_date.eq(window.as_of.isoformat()).any():
                 raise DataProblem("TradingView快照尚未更新到目标交易日")
             self.cache.put(key, frame_dump(data))
-            return data, {"snapshot_cached": False, "snapshot_calls": page_calls}
+            return data, {
+                "snapshot_cached": False,
+                "snapshot_calls": page_calls,
+                "snapshot_as_of": window.as_of.isoformat(),
+                "snapshot_stale": False,
+            }
 
     def fetch_benchmark_row(self, ticker=SPY_TICKER):
         """Fetch a single benchmark ETF row (e.g. SPY) with multi-period performance fields."""
@@ -189,22 +223,23 @@ class TradingViewProvider:
         query.query.pop("filter2", None)
         return query.get_scanner_data(timeout=25)
 
-    def fetch_benchmark(self, window, ticker=SPY_TICKER, force=False):
+    def fetch_benchmark(self, window, ticker=SPY_TICKER, force=False, *, as_of=None):
         """Return cached or freshly fetched TradingView multi-period returns for a benchmark ETF."""
-        key = f"{BENCHMARK_VERSION}:{window.as_of}:{ticker}"
+        target_as_of = as_of or window.as_of
+        key = f"{BENCHMARK_VERSION}:{target_as_of}:{ticker}"
         empty = {period: None for period in PERFORMANCE_FIELDS}
         with self.cache.lock("source:tradingview"):
             cached = self.cache.get(key)
-            if cached is not None and (not force or not window.can_refresh):
+            if cached is not None and (not force or not window.can_refresh or target_as_of != window.as_of):
                 return {period: cached.get(period) for period in PERFORMANCE_FIELDS}
-            if not window.can_refresh:
+            if not window.can_refresh or target_as_of != window.as_of:
                 return empty
             _, data = retry_request(lambda: self.fetch_benchmark_row(ticker))
             if data.empty:
                 return empty
             row = data.iloc[0]
             stamp = pd.to_datetime(row.get("time"), unit="s", utc=True, errors="coerce")
-            if pd.isna(stamp) or stamp.tz_convert(NEW_YORK).strftime("%Y-%m-%d") != window.as_of.isoformat():
+            if pd.isna(stamp) or stamp.tz_convert(NEW_YORK).strftime("%Y-%m-%d") != target_as_of.isoformat():
                 return empty
             returns = {}
             for period, field in PERFORMANCE_FIELDS.items():

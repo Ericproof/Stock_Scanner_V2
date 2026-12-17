@@ -11,8 +11,9 @@ from backend.domain.calendar import sessions
 
 @pytest.fixture(autouse=True)
 def disable_default_cache_cleanup(monkeypatch):
-    """Prevent tests using default `create_app()` from mutating the local repository cache."""
+    """Prevent tests using default `create_app()` from mutating the local repository cache or hitting live APIs."""
     monkeypatch.setenv("STOCK_SCANNER_CACHE_CLEANUP_DAYS", "0")
+    monkeypatch.setenv("STOCK_SCANNER_AUTO_SYNC_SNAPSHOT", "0")
 
 
 @pytest.fixture

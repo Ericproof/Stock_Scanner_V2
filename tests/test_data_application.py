@@ -10,7 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.main import create_app
+from backend.application.industry_rankings import load_industry_rankings
 from backend.application.scanner import last_result
+from backend.application.snapshot_sync import SnapshotSyncWorker
 from backend.data.cache import CLEANUP_META_KEY, Cache, cache_retention_days, cleanup_interval_days
 from backend.data.providers import (
     BARS_VERSION,
@@ -392,3 +394,112 @@ def test_app_lifespan_runs_background_cache_cleanup(tmp_path):
     assert cache.get(CLEANUP_META_KEY) is not None
     assert cache.get(f"{BARS_VERSION}:2020-01-02:NASDAQ:STALE") is None
     assert cache.get("result:uptrend:market:attempt") == {"keep": True}
+
+
+def test_intraday_falls_back_to_latest_cached_snapshot_and_benchmark(tmp_path):
+    cache = Cache(tmp_path)
+    earlier = date(2026, 12, 14)
+    target = date(2026, 12, 16)
+    pool = pd.DataFrame(
+        [
+            {
+                "ticker": "NASDAQ:NVDA",
+                "close": 140.0,
+                "snapshot_date": earlier.isoformat(),
+                "listing_date": "2010-01-01",
+                "sector": "Electronic Technology",
+                "industry": "Semiconductors",
+                "market_cap_basic": 3e12,
+                "change": 2.5,
+                "Perf.W": 5.0,
+                "Perf.1M": 10.0,
+                "Perf.3M": 20.0,
+                "Perf.6M": 30.0,
+            }
+        ]
+    )
+    cache.put(f"{SNAPSHOT_VERSION}:{earlier}", frame_dump(pool))
+    cache.put(f"{BENCHMARK_VERSION}:{earlier}:AMEX:SPY", {"1d": 1.0, "1w": 2.0, "1m": 3.0, "3m": 4.0, "6m": 5.0})
+
+    provider = TradingViewProvider(cache)
+    window = SimpleNamespace(as_of=target, can_refresh=False)
+    frame, meta = provider.fetch(window, lambda *a: None, require_performance=True)
+    assert len(frame) == 1
+    assert meta["snapshot_cached"] is True
+    assert meta["snapshot_calls"] == 0
+    assert meta["snapshot_as_of"] == earlier.isoformat()
+    assert meta["snapshot_stale"] is True
+
+    # Dec 17 15:25 UTC = 10:25 AM EST (intraday): window.as_of is Dec 16, can_refresh is False.
+    intraday_now = datetime(2026, 12, 17, 15, 25, tzinfo=timezone.utc)
+    resolved_as_of, overview, stocks, spy_returns = load_industry_rankings(cache_dir=tmp_path, now=intraday_now)
+    assert resolved_as_of == earlier
+    assert len(overview) == 1
+    assert overview.iloc[0]["industry"] == "Semiconductors"
+    assert overview.iloc[0]["1d"] == pytest.approx(2.5)
+    assert len(stocks) == 1
+    assert spy_returns["1d"] == pytest.approx(1.0)
+
+
+def test_cache_cleanup_preserves_latest_snapshot_even_when_older_than_retention(tmp_path):
+    cache = Cache(tmp_path)
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc).timestamp()
+    day_seconds = 86_400.0
+    older = date(2026, 12, 1)
+    latest = date(2026, 12, 10)
+    cache.put_many(
+        {
+            f"{SNAPSHOT_VERSION}:{older}": {"v": 1},
+            f"{BENCHMARK_VERSION}:{older}:AMEX:SPY": {"1d": 0.5},
+            f"{SNAPSHOT_VERSION}:{latest}": {"v": 2},
+            f"{BENCHMARK_VERSION}:{latest}:AMEX:SPY": {"1d": 1.5},
+        }
+    )
+    with cache.connect() as conn:
+        conn.execute("UPDATE entries SET written = ?", (now - 10 * day_seconds,))
+
+    outcome = cache.cleanup(retention_days=5, keep_as_of=date(2026, 12, 18), now=now)
+    assert outcome["deleted"] == 2
+    assert cache.get(f"{SNAPSHOT_VERSION}:{older}") is None
+    assert cache.get(f"{BENCHMARK_VERSION}:{older}:AMEX:SPY") is None
+    assert cache.get(f"{SNAPSHOT_VERSION}:{latest}") == {"v": 2}
+    assert cache.get(f"{BENCHMARK_VERSION}:{latest}:AMEX:SPY") == {"1d": 1.5}
+
+
+def test_snapshot_sync_worker_skips_intraday_and_syncs_after_close(tmp_path, as_of, make_pool):
+    calls = []
+
+    class FakeProvider:
+        def __init__(self, cache):
+            self.cache = cache
+
+        def fetch(self, window, progress, *, require_performance=False):
+            calls.append(("fetch", window.as_of, require_performance))
+            self.cache.put(f"{SNAPSHOT_VERSION}:{window.as_of}", frame_dump(make_pool(1)))
+            return make_pool(1), {"snapshot_cached": False, "snapshot_calls": 1}
+
+        def fetch_benchmark(self, window):
+            calls.append(("benchmark", window.as_of))
+            self.cache.put(f"{BENCHMARK_VERSION}:{window.as_of}:AMEX:SPY", {"1d": 1.0})
+            return {"1d": 1.0}
+
+    intraday_worker = SnapshotSyncWorker(
+        cache_dir=tmp_path,
+        enabled=True,
+        window_fn=lambda: SimpleNamespace(as_of=as_of, can_refresh=False, next_ready=None),
+        provider_factory=FakeProvider,
+    )
+    assert intraday_worker.run_once() is False
+    assert calls == []
+
+    after_close_worker = SnapshotSyncWorker(
+        cache_dir=tmp_path,
+        enabled=True,
+        window_fn=lambda: SimpleNamespace(as_of=as_of, can_refresh=True, next_ready=None),
+        provider_factory=FakeProvider,
+    )
+    assert after_close_worker.run_once() is True
+    assert calls == [("fetch", as_of, True), ("benchmark", as_of)]
+    # Second run is a no-op once both snapshot and benchmark are cached.
+    assert after_close_worker.run_once() is False
+    assert len(calls) == 2
